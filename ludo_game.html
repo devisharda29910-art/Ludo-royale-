@@ -1,0 +1,1285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Ludo Royale</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 50% 35%, #1d3a8a 0%, #0d1b4c 55%, #060d26 100%);
+      color: #f8fafc;
+      overflow: hidden;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .ludo-frame {
+      background: #ffffff;
+      padding: 6px;
+      border-radius: 10px;
+      border: 3px solid #0f172a;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.6);
+    }
+    .ludo-inner-bevel {
+      background: #0f172a;
+      padding: 2px;
+      border-radius: 4px;
+    }
+
+    .dice-3d {
+      background: linear-gradient(145deg, #ffffff 0%, #e2e8f0 100%);
+      border-radius: 16px;
+      box-shadow:
+        0 5px 0 #94a3b8,
+        0 10px 20px rgba(0, 0, 0, 0.5),
+        inset 0 2px 3px rgba(255, 255, 255, 0.9);
+      transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease;
+    }
+    .dice-3d:active:not(:disabled),
+    .dice-clicked {
+      transform: translateY(4px) scale(0.92);
+      box-shadow: 0 1px 0 #94a3b8, 0 3px 8px rgba(0, 0, 0, 0.45);
+    }
+    @keyframes dice-pop {
+      0% { transform: translateY(4px) scale(0.90); }
+      55% { transform: translateY(-2px) scale(1.07); }
+      100% { transform: translateY(0) scale(1); }
+    }
+    .dice-pop-anim {
+      animation: dice-pop 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-between min-h-screen p-3">
+
+  <!-- Minimal Top Bar: ONLY Home Button + Turn Status -->
+  <header class="w-full max-w-[500px] flex items-center justify-between gap-3 z-20">
+    <button id="btn-home" type="button" class="py-2 px-3.5 rounded-xl bg-blue-900/85 hover:bg-blue-800 border border-amber-400/50 text-xs sm:text-sm font-extrabold text-amber-300 shadow-lg transition flex items-center gap-1.5 shrink-0">
+      <span>🏠</span>
+      <span>Home</span>
+    </button>
+    <div id="status-msg" class="text-xs sm:text-sm font-bold text-amber-200 tracking-wide truncate text-right flex-1">
+      Blue's Turn — Roll Dice!
+    </div>
+  </header>
+
+  <!-- Center Stage: Board + Centered Dice above/below each player's box -->
+  <main class="w-full max-w-[500px] flex-1 flex flex-col items-center justify-center gap-2 my-auto">
+    <!-- Top Dice Row: Centered over Blue (Left) & Red (Right) -->
+    <div class="w-full max-w-[58vh] flex items-center justify-between">
+      <div id="dice-slot-0" class="w-[42%] flex items-center justify-center gap-2"></div>
+      <div id="dice-slot-1" class="w-[42%] flex items-center justify-center gap-2"></div>
+    </div>
+
+    <!-- Ludo Board -->
+    <div id="board-wrap" class="w-full aspect-square max-h-[58vh] max-w-[58vh] ludo-frame">
+      <div class="w-full h-full ludo-inner-bevel">
+        <canvas id="ludo-canvas" class="w-full h-full block rounded-[2px] cursor-pointer"></canvas>
+      </div>
+    </div>
+
+    <!-- Bottom Dice Row: Centered under Yellow (Left) & Green (Right) -->
+    <div class="w-full max-w-[58vh] flex items-center justify-between">
+      <div id="dice-slot-3" class="w-[42%] flex items-center justify-center gap-2"></div>
+      <div id="dice-slot-2" class="w-[42%] flex items-center justify-center gap-2"></div>
+    </div>
+  </main>
+
+  <div class="h-1"></div>
+
+  <!-- Home / Menu Modal -->
+  <div id="modal-home" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-gradient-to-b from-blue-950 to-slate-950 border-2 border-amber-400/60 p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">🏠</span>
+          <h2 class="text-lg font-black text-amber-300">Home Menu</h2>
+        </div>
+        <button id="btn-close-home" type="button" class="text-slate-400 hover:text-white text-xl leading-none px-1">&times;</button>
+      </div>
+
+      <!-- Quick Mode: vs Bot or Pass & Play -->
+      <div class="mb-3.5">
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-blue-200 mb-1.5">Game Mode</label>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-mode-bot" type="button" class="py-2 rounded-xl border border-amber-400 bg-amber-500/25 text-xs sm:text-sm font-bold text-amber-200 transition flex items-center justify-center gap-1.5">
+            <span>🤖</span><span>Play vs Bot</span>
+          </button>
+          <button id="btn-mode-friends" type="button" class="py-2 rounded-xl border border-blue-700 bg-blue-900/50 text-xs sm:text-sm font-bold text-slate-200 hover:bg-blue-800 transition flex items-center justify-center gap-1.5">
+            <span>👥</span><span>Pass &amp; Play</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Players Count: 2, 3, 4 -->
+      <div class="mb-3.5">
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-blue-200 mb-1.5">Select Players</label>
+        <div class="grid grid-cols-3 gap-2">
+          <button type="button" data-pcount="2" class="pcount-btn py-2 rounded-xl border border-blue-700 bg-blue-900/50 text-xs sm:text-sm font-bold text-slate-200 hover:bg-blue-800 transition">2 Players</button>
+          <button type="button" data-pcount="3" class="pcount-btn py-2 rounded-xl border border-blue-700 bg-blue-900/50 text-xs sm:text-sm font-bold text-slate-200 hover:bg-blue-800 transition">3 Players</button>
+          <button type="button" data-pcount="4" class="pcount-btn py-2 rounded-xl border border-amber-400 bg-amber-500/25 text-xs sm:text-sm font-bold text-amber-200 transition">4 Players</button>
+        </div>
+      </div>
+
+      <div id="setup-seats" class="space-y-2 mb-3.5"></div>
+
+      <!-- Music, Sound & Rules inside Home Menu -->
+      <div class="grid grid-cols-3 gap-2 mb-3.5">
+        <button id="btn-music" type="button" class="py-2 px-2 rounded-xl bg-blue-900/70 hover:bg-blue-800 border border-blue-600/60 text-xs font-bold text-white transition flex items-center justify-center gap-1.5">
+          <span id="music-icon">🎵</span>
+          <span id="music-label">Music</span>
+        </button>
+        <button id="btn-sound" type="button" class="py-2 px-2 rounded-xl bg-blue-900/70 hover:bg-blue-800 border border-blue-600/60 text-xs font-bold text-white transition flex items-center justify-center gap-1.5">
+          <span id="sound-icon">🔊</span>
+          <span id="sound-label">Sound</span>
+        </button>
+        <button id="btn-rules" type="button" class="py-2 px-2 rounded-xl bg-blue-900/70 hover:bg-blue-800 border border-blue-600/60 text-xs font-bold text-white transition flex items-center justify-center gap-1.5">
+          <span>📖</span>
+          <span>Rules</span>
+        </button>
+      </div>
+
+      <label class="flex items-center gap-2 text-xs text-blue-200 mb-4 cursor-pointer">
+        <input id="chk-automove" type="checkbox" checked class="accent-amber-400 rounded" />
+        Auto-move when only 1 goti can move
+      </label>
+
+      <button id="btn-start-match" type="button" class="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-sm shadow-lg transition">
+        Play Now
+      </button>
+    </div>
+  </div>
+
+  <!-- Rules Modal -->
+  <div id="modal-rules" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-gradient-to-b from-blue-950 to-slate-950 border-2 border-amber-400/50 p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-extrabold text-amber-300">How to Play</h2>
+        <button id="btn-close-rules" type="button" class="text-slate-400 hover:text-white text-xl leading-none px-1">&times;</button>
+      </div>
+      <ul class="space-y-2 text-sm text-blue-100 leading-relaxed">
+        <li><strong class="text-amber-300">Leave Yard:</strong> Roll a <strong>6</strong> to bring a goti out onto your colored start square.</li>
+        <li><strong class="text-amber-300">Bonus Turn:</strong> Rolling a <strong>6</strong>, capturing an opponent, or reaching Home grants an extra roll (three 6s forfeits turn).</li>
+        <li><strong class="text-amber-300">Safe Squares:</strong> Colored start squares and ★ star squares protect your goti from capture.</li>
+        <li><strong class="text-amber-300">Win:</strong> Bring all 4 gotis into the center Home triangle with an exact roll.</li>
+      </ul>
+      <button id="btn-got-it" type="button" class="mt-4 w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black text-sm transition">
+        Got it!
+      </button>
+    </div>
+  </div>
+
+  <!-- Victory Modal -->
+  <div id="modal-win" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-2xl bg-gradient-to-b from-blue-950 to-slate-950 border-2 border-amber-400 p-6 text-center shadow-2xl">
+      <div class="text-5xl mb-2">👑</div>
+      <h2 id="win-title" class="text-2xl font-black text-amber-300 mb-1">Blue Wins!</h2>
+      <p id="win-subtitle" class="text-sm text-blue-100 mb-5">All 4 gotis reached Home safely.</p>
+      <div class="flex gap-2.5">
+        <button id="btn-play-again" type="button" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-emerald-500 text-slate-950 font-black text-sm transition">
+          Play Again
+        </button>
+        <button id="btn-win-home" type="button" class="px-4 py-2.5 rounded-xl bg-blue-900 hover:bg-blue-800 text-white font-bold text-sm transition">
+          Home
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // ==========================================
+      // 1. CONSTANTS & LUDO GEOMETRY (4P CLASSIC)
+      // ==========================================
+      const COLORS = [
+        { id: 0, name: 'Blue',   hex: '#1d4ed8', mid: '#1e3a8a', dark: '#172554', light: '#dbeafe', startIdx: 0 },
+        { id: 1, name: 'Red',    hex: '#dc2626', mid: '#b91c1c', dark: '#7f1d1d', light: '#fee2e2', startIdx: 13 },
+        { id: 2, name: 'Green',  hex: '#15803d', mid: '#166534', dark: '#052e16', light: '#dcfce7', startIdx: 26 },
+        { id: 3, name: 'Yellow', hex: '#facc15', mid: '#eab308', dark: '#854d0e', light: '#fef9c3', startIdx: 39 }
+      ];
+
+      const MAIN_TRACK = [
+        [6,1],[6,2],[6,3],[6,4],[6,5],
+        [5,6],[4,6],[3,6],[2,6],[1,6],[0,6],
+        [0,7],[0,8],
+        [1,8],[2,8],[3,8],[4,8],[5,8],
+        [6,9],[6,10],[6,11],[6,12],[6,13],[6,14],
+        [7,14],[8,14],
+        [8,13],[8,12],[8,11],[8,10],[8,9],
+        [9,8],[10,8],[11,8],[12,8],[13,8],[14,8],
+        [14,7],[14,6],
+        [13,6],[12,6],[11,6],[10,6],[9,6],
+        [8,5],[8,4],[8,3],[8,2],[8,1],[8,0],
+        [7,0],[6,0]
+      ];
+
+      const HOME_STRETCH = {
+        0: [[7,1],[7,2],[7,3],[7,4],[7,5]],
+        1: [[1,7],[2,7],[3,7],[4,7],[5,7]],
+        2: [[7,13],[7,12],[7,11],[7,10],[7,9]],
+        3: [[13,7],[12,7],[11,7],[10,7],[9,7]]
+      };
+
+      const YARD_SLOTS = {
+        0: [[2.0,2.0],[2.0,4.0],[4.0,2.0],[4.0,4.0]],
+        1: [[2.0,11.0],[2.0,13.0],[4.0,11.0],[4.0,13.0]],
+        2: [[11.0,11.0],[11.0,13.0],[13.0,11.0],[13.0,13.0]],
+        3: [[11.0,2.0],[11.0,4.0],[13.0,2.0],[13.0,4.0]]
+      };
+
+      const GOAL_SLOTS = {
+        0: [7.0, 6.18],
+        1: [6.18, 7.0],
+        2: [7.0, 7.82],
+        3: [7.82, 7.0]
+      };
+
+      const SAFE_TRACK_INDICES = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
+
+      // ==========================================
+      // 2. LIGHTWEIGHT WEB AUDIO MUSIC + SFX
+      // ==========================================
+      let soundEnabled = true;
+      let musicEnabled = true;
+      let audioCtx = null;
+      let musicTimer = null;
+      let musicStep = 0;
+
+      const MELODY = [523.25, 659.25, 783.99, 659.25, 440.0, 523.25, 659.25, 523.25, 349.23, 440.0, 523.25, 440.0, 392.0, 493.88, 587.33, 493.88];
+
+      function getAudioCtx() {
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function initAudioOnce() {
+        const ac = getAudioCtx();
+        if (!ac || musicTimer) return;
+        musicTimer = setInterval(() => {
+          if (!musicEnabled || document.hidden) return;
+          const ctxNow = getAudioCtx();
+          if (!ctxNow || ctxNow.state !== 'running') return;
+          const freq = MELODY[musicStep % MELODY.length];
+          musicStep++;
+          const osc = ctxNow.createOscillator();
+          const g = ctxNow.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, ctxNow.currentTime);
+          g.gain.setValueAtTime(0.024, ctxNow.currentTime);
+          g.gain.exponentialRampToValueAtTime(0.001, ctxNow.currentTime + 0.34);
+          osc.connect(g);
+          g.connect(ctxNow.destination);
+          osc.start();
+          osc.stop(ctxNow.currentTime + 0.35);
+        }, 380);
+      }
+
+      function playTone(freq, dur, type = 'sine', vol = 0.11, delay = 0) {
+        if (!soundEnabled) return;
+        const ac = getAudioCtx();
+        if (!ac) return;
+        const t = ac.currentTime + delay;
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(vol, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(g);
+        g.connect(ac.destination);
+        osc.start(t);
+        osc.stop(t + dur);
+      }
+
+      function sfxDice() {
+        playTone(420, 0.04, 'triangle', 0.1, 0);
+        playTone(620, 0.05, 'sine', 0.08, 0.05);
+      }
+      function sfxHop() {
+        playTone(580, 0.05, 'sine', 0.09);
+        playTone(840, 0.035, 'triangle', 0.045, 0.015);
+      }
+      function sfxSix() {
+        playTone(659.25, 0.09, 'sine', 0.1, 0);
+        playTone(987.77, 0.14, 'sine', 0.11, 0.07);
+      }
+      function sfxCapture() {
+        playTone(210, 0.15, 'sawtooth', 0.12);
+        playTone(105, 0.24, 'triangle', 0.14, 0.07);
+      }
+      function sfxHome() {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+          playTone(f, 0.15, 'sine', 0.11, i * 0.07);
+        });
+      }
+      function sfxWin() {
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+          playTone(f, 0.24, 'triangle', 0.13, i * 0.1);
+        });
+      }
+
+      // ==========================================
+      // 3. GAME STATE & DOM REFS
+      // ==========================================
+      let state = {
+        players: [],
+        turnOrder: [],
+        turnPtr: 0,
+        phase: 'ROLL',
+        diceValue: 6,
+        isDicePressed: false,
+        consecutiveSixes: 0,
+        validTokenIndices: [],
+        pulsePhase: 0,
+        activeHop: null,
+        returnHops: [],
+        ripples: [],
+        particles: []
+      };
+
+      let setupConfig = {
+        playerCount: 4,
+        seats: [
+          { colorId: 0, isBot: false },
+          { colorId: 1, isBot: true },
+          { colorId: 2, isBot: true },
+          { colorId: 3, isBot: true }
+        ]
+      };
+
+      let botTimer = null;
+      let animFrameId = null;
+      const playerLastDice = [6, 6, 6, 6];
+
+      const canvas = document.getElementById('ludo-canvas');
+      const ctx = canvas.getContext('2d');
+      const boardWrap = document.getElementById('board-wrap');
+      const statusMsg = document.getElementById('status-msg');
+      const chkAutoMove = document.getElementById('chk-automove');
+      const modalHome = document.getElementById('modal-home');
+      const modalRules = document.getElementById('modal-rules');
+      const modalWin = document.getElementById('modal-win');
+
+      const boardCacheCanvas = document.createElement('canvas');
+      const cacheCtx = boardCacheCanvas.getContext('2d');
+      let cachedBoardSize = 0;
+
+      function getTrackIndex(colorId, progress) {
+        if (progress < 0 || progress > 50) return -1;
+        return (COLORS[colorId].startIdx + progress) % 52;
+      }
+
+      function getTokenCell(colorId, tokenIdx, progress) {
+        if (progress === -1) return YARD_SLOTS[colorId][tokenIdx];
+        if (progress >= 0 && progress <= 50) {
+          const [r, c] = MAIN_TRACK[getTrackIndex(colorId, progress)];
+          return [r + 0.5, c + 0.5];
+        }
+        if (progress >= 51 && progress <= 55) {
+          const [r, c] = HOME_STRETCH[colorId][progress - 51];
+          return [r + 0.5, c + 0.5];
+        }
+        return GOAL_SLOTS[colorId];
+      }
+
+      function currentPlayer() {
+        return state.players[state.turnOrder[state.turnPtr]];
+      }
+
+      function getValidMoves(player, dice) {
+        const valid = [];
+        player.tokens.forEach((prog, idx) => {
+          if (prog === -1) {
+            if (dice === 6) valid.push(idx);
+          } else if (prog + dice <= 56) {
+            valid.push(idx);
+          }
+        });
+        return valid;
+      }
+
+      function diceSvgHtml(val) {
+        const pips = {
+          1: [[24,24]],
+          2: [[14,14],[34,34]],
+          3: [[14,14],[24,24],[34,34]],
+          4: [[14,14],[34,14],[14,34],[34,34]],
+          5: [[14,14],[34,14],[24,24],[14,34],[34,34]],
+          6: [[14,12],[34,12],[14,24],[34,24],[14,36],[34,36]]
+        };
+        const fill = val === 1 ? '#dc2626' : '#0f172a';
+        const r = val === 1 ? 5.6 : 4.4;
+        const dots = (pips[val] || pips[1])
+          .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`)
+          .join('');
+        return `<svg viewBox="0 0 48 48" class="w-12 h-12 sm:w-14 sm:h-14">${dots}</svg>`;
+      }
+
+      function renderDiceFace(val, triggerPop = false) {
+        const p = currentPlayer();
+        if (!p) return;
+        playerLastDice[p.colorId] = val;
+        const btn = document.querySelector(`#dice-slot-${p.colorId} .corner-dice-btn`);
+        const activeSvgWrap = btn ? btn.querySelector('.dice-svg-wrap') : null;
+        if (activeSvgWrap) {
+          activeSvgWrap.innerHTML = diceSvgHtml(val);
+        }
+        if (triggerPop && btn) {
+          btn.classList.remove('dice-pop-anim');
+          void btn.offsetWidth;
+          btn.classList.add('dice-pop-anim');
+        }
+      }
+
+      function updateDiceAndTurnUI() {
+        const p = currentPlayer();
+        if (!p) return;
+
+        for (let cid = 0; cid < 4; cid++) {
+          const slot = document.getElementById(`dice-slot-${cid}`);
+          const pl = state.players[cid];
+          const col = COLORS[cid];
+
+          if (!pl || !pl.active) {
+            slot.className = 'w-[42%] flex items-center justify-center gap-2 opacity-0 pointer-events-none';
+            slot.innerHTML = '<div class="w-16 h-16 sm:w-[72px] sm:h-[72px]"></div>';
+            continue;
+          }
+
+          const isTurn = pl.colorId === p.colorId && state.phase !== 'GAMEOVER';
+          const canRoll = isTurn && !pl.isBot && state.phase === 'ROLL';
+          const pressedCls = isTurn && state.isDicePressed ? 'dice-clicked' : '';
+          const dim = isTurn ? '' : 'opacity-45 scale-90';
+          const ringStyle = isTurn ? `border: 3px solid ${col.hex}; box-shadow: 0 0 18px ${col.hex}88;` : `border: 2px solid ${col.hex}66;`;
+
+          slot.className = `w-[42%] flex items-center justify-center gap-2 transition-all duration-200 ${dim}`;
+          const btnHtml = `
+            <button type="button" data-dice-cid="${cid}" ${canRoll ? '' : 'disabled'}
+              style="${ringStyle}"
+              class="corner-dice-btn dice-3d w-16 h-16 sm:w-[72px] sm:h-[72px] flex items-center justify-center shrink-0 ${pressedCls} ${canRoll ? 'cursor-pointer hover:brightness-105' : 'cursor-default'}"
+              aria-label="${pl.name} Dice">
+              <span class="dice-svg-wrap">${diceSvgHtml(playerLastDice[cid])}</span>
+            </button>
+          `;
+          const labelHtml = `
+            <div class="px-2.5 py-1 rounded-xl bg-blue-950/80 border border-white/15 text-xs font-extrabold text-white flex items-center gap-1.5 shadow">
+              <span class="w-2.5 h-2.5 rounded-full" style="background:${col.hex}"></span>
+              <span>${pl.name}</span>
+            </div>
+          `;
+
+          slot.innerHTML = (cid === 1 || cid === 2) ? (labelHtml + btnHtml) : (btnHtml + labelHtml);
+
+          const btn = slot.querySelector('.corner-dice-btn');
+          if (btn && canRoll) {
+            btn.addEventListener('click', performRoll);
+          }
+        }
+
+        if (state.phase === 'ROLL') {
+          statusMsg.textContent = p.isBot ? `${p.name} Bot rolling...` : `${p.name}'s Turn — Roll Dice!`;
+        } else if (state.phase === 'MOVE') {
+          statusMsg.textContent = p.isBot ? `${p.name} Bot moving...` : `${p.name}: Tap glowing goti (${state.diceValue})`;
+        } else if (state.phase === 'GAMEOVER') {
+          statusMsg.textContent = `👑 ${p.name} Wins!`;
+        }
+      }
+
+      // ==========================================
+      // 4. CORE GAMEPLAY FLOW
+      // ==========================================
+      function startMatch() {
+        clearTimeout(botTimer);
+        const count = setupConfig.playerCount;
+        const activeColorIds = count === 2 ? [0, 2] : count === 3 ? [0, 1, 2] : [0, 1, 2, 3];
+
+        state.players = COLORS.map(c => {
+          const seat = setupConfig.seats.find(s => s.colorId === c.id);
+          return {
+            colorId: c.id,
+            name: c.name,
+            isBot: seat ? seat.isBot : true,
+            active: activeColorIds.includes(c.id),
+            tokens: [-1, -1, -1, -1],
+            finished: false
+          };
+        });
+
+        state.turnOrder = activeColorIds;
+        state.turnPtr = 0;
+        state.phase = 'ROLL';
+        state.diceValue = 6;
+        state.isDicePressed = false;
+        state.consecutiveSixes = 0;
+        state.validTokenIndices = [];
+        state.activeHop = null;
+        state.returnHops = [];
+        state.ripples = [];
+        state.particles = [];
+
+        updateDiceAndTurnUI();
+        scheduleBotIfNeeded();
+      }
+
+      function nextTurn() {
+        state.consecutiveSixes = 0;
+        state.validTokenIndices = [];
+        let guard = 0;
+        do {
+          state.turnPtr = (state.turnPtr + 1) % state.turnOrder.length;
+          guard++;
+        } while (currentPlayer().finished && guard <= 4);
+
+        state.phase = 'ROLL';
+        updateDiceAndTurnUI();
+        scheduleBotIfNeeded();
+      }
+
+      function scheduleBotIfNeeded() {
+        clearTimeout(botTimer);
+        const p = currentPlayer();
+        if (!p || !p.isBot || state.phase === 'GAMEOVER') return;
+        if (state.phase === 'ROLL') {
+          botTimer = setTimeout(() => performRoll(), 520);
+        } else if (state.phase === 'MOVE') {
+          botTimer = setTimeout(() => {
+            const choice = chooseBestBotMove(p, state.validTokenIndices, state.diceValue);
+            executeMove(choice);
+          }, 420);
+        }
+      }
+
+      function chooseBestBotMove(player, validIndices, dice) {
+        let bestIdx = validIndices[0];
+        let bestScore = -9999;
+        for (const idx of validIndices) {
+          const prog = player.tokens[idx];
+          let score = 0;
+          if (prog === -1) score = 80;
+          else {
+            const nextProg = prog + dice;
+            if (nextProg === 56) score += 200;
+            else if (nextProg >= 51) score += 90 + nextProg;
+            else {
+              const nextTrack = getTrackIndex(player.colorId, nextProg);
+              if (!SAFE_TRACK_INDICES.has(nextTrack)) {
+                const canCapture = state.players.some(op =>
+                  op.active && op.colorId !== player.colorId &&
+                  op.tokens.some(opProg => opProg >= 0 && opProg <= 50 && getTrackIndex(op.colorId, opProg) === nextTrack)
+                );
+                if (canCapture) score += 150;
+              } else {
+                score += 45;
+              }
+              score += nextProg * 0.8;
+            }
+          }
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = idx;
+          }
+        }
+        return bestIdx;
+      }
+
+      // Crisp Clicking Effect on Dice (no shaking!)
+      function performRoll() {
+        if (state.phase !== 'ROLL') return;
+        initAudioOnce();
+        sfxDice();
+        state.phase = 'ANIMATING';
+        state.isDicePressed = true;
+        updateDiceAndTurnUI();
+
+        setTimeout(() => {
+          state.isDicePressed = false;
+          const rolled = Math.floor(Math.random() * 6) + 1;
+          state.diceValue = rolled;
+          updateDiceAndTurnUI();
+          renderDiceFace(rolled, true);
+          finishRoll(rolled);
+        }, 140);
+      }
+
+      function finishRoll(rolled) {
+        const p = currentPlayer();
+
+        if (rolled === 6) {
+          sfxSix();
+          state.consecutiveSixes++;
+          if (state.consecutiveSixes >= 3) {
+            updateDiceAndTurnUI();
+            statusMsg.textContent = 'Three 6s! Turn skipped';
+            setTimeout(() => nextTurn(), 750);
+            return;
+          }
+        } else {
+          state.consecutiveSixes = 0;
+        }
+
+        const valid = getValidMoves(p, rolled);
+        state.validTokenIndices = valid;
+
+        if (valid.length === 0) {
+          updateDiceAndTurnUI();
+          statusMsg.textContent = `Rolled ${rolled} — no moves`;
+          setTimeout(() => nextTurn(), 650);
+          return;
+        }
+
+        state.phase = 'MOVE';
+        updateDiceAndTurnUI();
+
+        if (p.isBot) {
+          scheduleBotIfNeeded();
+        } else if (chkAutoMove.checked && (valid.length === 1 || valid.every(i => p.tokens[i] === -1))) {
+          setTimeout(() => executeMove(valid[0]), 260);
+        }
+      }
+
+      function spawnRipple(r, c, hex) {
+        state.ripples.push({ r, c, hex, t: 0, dur: 0.34 });
+      }
+
+      function spawnParticles(r, c, hex, count = 14) {
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 1.4 + Math.random() * 2.8;
+          state.particles.push({
+            r, c,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            hex,
+            life: 0,
+            dur: 0.45 + Math.random() * 0.2
+          });
+        }
+      }
+
+      function executeMove(tokenIdx) {
+        if (state.phase !== 'MOVE' || !state.validTokenIndices.includes(tokenIdx)) return;
+        const p = currentPlayer();
+        const startProg = p.tokens[tokenIdx];
+        const dice = state.diceValue;
+        state.phase = 'ANIMATING';
+        state.validTokenIndices = [];
+        updateDiceAndTurnUI();
+
+        const hopSteps = [];
+        if (startProg === -1) {
+          hopSteps.push({ from: -1, to: 0, dur: 0.25, height: 0.9 });
+        } else {
+          for (let s = 0; s < dice; s++) {
+            hopSteps.push({ from: startProg + s, to: startProg + s + 1, dur: 0.145, height: 0.62 });
+          }
+        }
+
+        let stepIdx = 0;
+        function startNextHop() {
+          const step = hopSteps[stepIdx];
+          const fromRC = getTokenCell(p.colorId, tokenIdx, step.from);
+          const toRC = getTokenCell(p.colorId, tokenIdx, step.to);
+          p.tokens[tokenIdx] = step.to;
+          sfxHop();
+
+          state.activeHop = {
+            colorId: p.colorId,
+            tokenIdx,
+            fromRC,
+            toRC,
+            t: 0,
+            dur: step.dur,
+            height: step.height,
+            onDone: () => {
+              spawnRipple(toRC[0], toRC[1], COLORS[p.colorId].hex);
+              stepIdx++;
+              if (stepIdx < hopSteps.length) {
+                startNextHop();
+              } else {
+                state.activeHop = null;
+                const reachedGoal = p.tokens[tokenIdx] === 56;
+                if (reachedGoal) {
+                  sfxHome();
+                  spawnParticles(toRC[0], toRC[1], COLORS[p.colorId].hex, 18);
+                }
+                afterMoveChecks(p, tokenIdx, reachedGoal);
+              }
+            }
+          };
+        }
+        startNextHop();
+      }
+
+      function afterMoveChecks(p, tokenIdx, reachedGoal) {
+        const finalProg = p.tokens[tokenIdx];
+        let captured = false;
+
+        if (finalProg >= 0 && finalProg <= 50) {
+          const trackIdx = getTrackIndex(p.colorId, finalProg);
+          if (!SAFE_TRACK_INDICES.has(trackIdx)) {
+            state.players.forEach(op => {
+              if (!op.active || op.colorId === p.colorId) return;
+              op.tokens.forEach((opProg, opIdx) => {
+                if (opProg >= 0 && opProg <= 50 && getTrackIndex(op.colorId, opProg) === trackIdx) {
+                  const fromRC = getTokenCell(op.colorId, opIdx, opProg);
+                  const toRC = getTokenCell(op.colorId, opIdx, -1);
+                  op.tokens[opIdx] = -1;
+                  captured = true;
+                  sfxCapture();
+                  spawnParticles(fromRC[0], fromRC[1], COLORS[op.colorId].hex, 16);
+                  state.returnHops.push({
+                    colorId: op.colorId,
+                    tokenIdx: opIdx,
+                    fromRC,
+                    toRC,
+                    t: 0,
+                    dur: 0.32,
+                    height: 1.2
+                  });
+                }
+              });
+            });
+          }
+        }
+
+        if (p.tokens.every(t => t === 56)) {
+          p.finished = true;
+          state.phase = 'GAMEOVER';
+          sfxWin();
+          updateDiceAndTurnUI();
+          document.getElementById('win-title').textContent = `${p.name} Wins!`;
+          document.getElementById('win-subtitle').textContent = p.isBot
+            ? `${p.name} Bot guided all 4 gotis Home.`
+            : `Congratulations! All 4 ${p.name} gotis reached Home.`;
+          modalWin.classList.remove('hidden');
+          modalWin.classList.add('flex');
+          if (typeof confetti === 'function') {
+            confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+          }
+          return;
+        }
+
+        if (state.diceValue === 6 || captured || reachedGoal) {
+          state.phase = 'ROLL';
+          updateDiceAndTurnUI();
+          scheduleBotIfNeeded();
+        } else {
+          nextTurn();
+        }
+      }
+
+      // ==========================================
+      // 5. CACHED STATIC BOARD + SMOOTH 60FPS PAWNS
+      // ==========================================
+      function drawClassicArrow(targetCtx, cx, cy, angleRad, len) {
+        targetCtx.save();
+        targetCtx.translate(cx, cy);
+        targetCtx.rotate(angleRad);
+        targetCtx.strokeStyle = '#0f172a';
+        targetCtx.fillStyle = '#0f172a';
+        targetCtx.lineWidth = Math.max(1.5, len * 0.08);
+        targetCtx.lineCap = 'round';
+
+        targetCtx.beginPath();
+        targetCtx.moveTo(-len * 0.45, 0);
+        targetCtx.lineTo(len * 0.42, 0);
+        targetCtx.stroke();
+
+        targetCtx.beginPath();
+        targetCtx.moveTo(len * 0.48, 0);
+        targetCtx.lineTo(len * 0.16, -len * 0.16);
+        targetCtx.lineTo(len * 0.24, 0);
+        targetCtx.lineTo(len * 0.16, len * 0.16);
+        targetCtx.closePath();
+        targetCtx.fill();
+
+        [-len * 0.42, -len * 0.30].forEach(tx => {
+          targetCtx.beginPath();
+          targetCtx.moveTo(tx, 0);
+          targetCtx.lineTo(tx - len * 0.12, -len * 0.13);
+          targetCtx.moveTo(tx, 0);
+          targetCtx.lineTo(tx - len * 0.12, len * 0.13);
+          targetCtx.stroke();
+        });
+        targetCtx.restore();
+      }
+
+      function buildBoardCache(size, dpr) {
+        boardCacheCanvas.width = size * dpr;
+        boardCacheCanvas.height = size * dpr;
+        cacheCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        cachedBoardSize = size;
+
+        const cell = size / 15;
+        cacheCtx.fillStyle = '#ffffff';
+        cacheCtx.fillRect(0, 0, size, size);
+
+        const yards = [
+          { r: 0, c: 0, col: COLORS[0] },
+          { r: 0, c: 9, col: COLORS[1] },
+          { r: 9, c: 9, col: COLORS[2] },
+          { r: 9, c: 0, col: COLORS[3] }
+        ];
+        yards.forEach(y => {
+          cacheCtx.fillStyle = y.col.hex;
+          cacheCtx.fillRect(y.c * cell, y.r * cell, 6 * cell, 6 * cell);
+          cacheCtx.strokeStyle = '#0f172a';
+          cacheCtx.lineWidth = 1.5;
+          cacheCtx.strokeRect(y.c * cell, y.r * cell, 6 * cell, 6 * cell);
+
+          const pad = cell * 0.9;
+          const x0 = y.c * cell + pad;
+          const y0 = y.r * cell + pad;
+          const w = 6 * cell - pad * 2;
+          cacheCtx.fillStyle = '#ffffff';
+          cacheCtx.fillRect(x0, y0, w, w);
+          cacheCtx.strokeStyle = '#0f172a';
+          cacheCtx.lineWidth = 1.6;
+          cacheCtx.strokeRect(x0, y0, w, w);
+
+          cacheCtx.beginPath();
+          cacheCtx.moveTo(x0 + w / 2, y0);
+          cacheCtx.lineTo(x0 + w / 2, y0 + w);
+          cacheCtx.moveTo(x0, y0 + w / 2);
+          cacheCtx.lineTo(x0 + w, y0 + w / 2);
+          cacheCtx.strokeStyle = '#0f172a';
+          cacheCtx.lineWidth = 1.4;
+          cacheCtx.stroke();
+        });
+
+        COLORS.forEach(col => {
+          YARD_SLOTS[col.id].forEach(([r, c]) => {
+            const box = cell * 1.15;
+            cacheCtx.fillStyle = col.hex;
+            cacheCtx.fillRect(c * cell - box / 2, r * cell - box / 2, box, box);
+            cacheCtx.strokeStyle = '#0f172a';
+            cacheCtx.lineWidth = 1.5;
+            cacheCtx.strokeRect(c * cell - box / 2, r * cell - box / 2, box, box);
+          });
+        });
+
+        for (let r = 0; r < 15; r++) {
+          for (let c = 0; c < 15; c++) {
+            const inYard = (r < 6 && c < 6) || (r < 6 && c > 8) || (r > 8 && c < 6) || (r > 8 && c > 8);
+            const inCenter = r >= 6 && r <= 8 && c >= 6 && c <= 8;
+            if (inYard || inCenter) continue;
+
+            let fill = '#ffffff';
+            if (r === 7 && c >= 1 && c <= 5) fill = COLORS[0].hex;
+            else if (c === 7 && r >= 1 && r <= 5) fill = COLORS[1].hex;
+            else if (r === 7 && c >= 9 && c <= 13) fill = COLORS[2].hex;
+            else if (c === 7 && r >= 9 && r <= 13) fill = COLORS[3].hex;
+            else if (r === 6 && c === 1) fill = COLORS[0].hex;
+            else if (r === 1 && c === 8) fill = COLORS[1].hex;
+            else if (r === 8 && c === 13) fill = COLORS[2].hex;
+            else if (r === 13 && c === 6) fill = COLORS[3].hex;
+
+            cacheCtx.fillStyle = fill;
+            cacheCtx.fillRect(c * cell, r * cell, cell, cell);
+            cacheCtx.strokeStyle = '#0f172a';
+            cacheCtx.lineWidth = 1.1;
+            cacheCtx.strokeRect(c * cell, r * cell, cell, cell);
+          }
+        }
+
+        drawClassicArrow(cacheCtx, 0.5 * cell, 7.5 * cell, 0, cell * 0.85);
+        drawClassicArrow(cacheCtx, 7.5 * cell, 0.5 * cell, Math.PI / 2, cell * 0.85);
+        drawClassicArrow(cacheCtx, 14.5 * cell, 7.5 * cell, Math.PI, cell * 0.85);
+        drawClassicArrow(cacheCtx, 7.5 * cell, 14.5 * cell, -Math.PI / 2, cell * 0.85);
+
+        const cx = 7.5 * cell;
+        const cy = 7.5 * cell;
+        const tris = [
+          { pts: [[6*cell, 6*cell], [6*cell, 9*cell], [cx, cy]], col: COLORS[0].hex },
+          { pts: [[6*cell, 6*cell], [9*cell, 6*cell], [cx, cy]], col: COLORS[1].hex },
+          { pts: [[9*cell, 6*cell], [9*cell, 9*cell], [cx, cy]], col: COLORS[2].hex },
+          { pts: [[6*cell, 9*cell], [9*cell, 9*cell], [cx, cy]], col: COLORS[3].hex }
+        ];
+        tris.forEach(t => {
+          cacheCtx.beginPath();
+          cacheCtx.moveTo(t.pts[0][0], t.pts[0][1]);
+          cacheCtx.lineTo(t.pts[1][0], t.pts[1][1]);
+          cacheCtx.lineTo(t.pts[2][0], t.pts[2][1]);
+          cacheCtx.closePath();
+          cacheCtx.fillStyle = t.col;
+          cacheCtx.fill();
+          cacheCtx.strokeStyle = '#0f172a';
+          cacheCtx.lineWidth = 1.5;
+          cacheCtx.stroke();
+        });
+
+        drawClassicArrow(cacheCtx, 5.95 * cell, 5.95 * cell, -3 * Math.PI / 4, cell * 0.72);
+        drawClassicArrow(cacheCtx, 9.05 * cell, 5.95 * cell, -Math.PI / 4, cell * 0.72);
+        drawClassicArrow(cacheCtx, 9.05 * cell, 9.05 * cell, Math.PI / 4, cell * 0.72);
+        drawClassicArrow(cacheCtx, 5.95 * cell, 9.05 * cell, 3 * Math.PI / 4, cell * 0.72);
+      }
+
+      function resizeCanvas() {
+        const rect = boardWrap.querySelector('.ludo-inner-bevel').getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const size = Math.max(240, Math.floor(rect.width - 4));
+        canvas.width = size * dpr;
+        canvas.height = size * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        buildBoardCache(size, dpr);
+      }
+
+      function drawGlossyPawn(px, py, radius, col, isSelectable, jumpPx = 0, hopSin = 0) {
+        if (isSelectable) {
+          const pulseR = radius + 4.5 + Math.sin(state.pulsePhase) * 2.5;
+          ctx.beginPath();
+          ctx.arc(px, py, pulseR, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#fbbf24';
+          ctx.stroke();
+        }
+
+        const shadowScale = 1 - 0.32 * hopSin;
+        const shadowAlpha = 0.36 - 0.18 * hopSin;
+        ctx.beginPath();
+        ctx.ellipse(px, py + radius * 0.34, radius * 0.96 * shadowScale, radius * 0.7 * shadowScale, 0, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(15, 23, 42, ${shadowAlpha.toFixed(2)})`;
+        ctx.fill();
+
+        const drawY = py - jumpPx;
+        const drawR = radius * (1 + 0.14 * hopSin);
+
+        const baseGrad = ctx.createRadialGradient(px - drawR * 0.3, drawY - drawR * 0.3, drawR * 0.1, px, drawY, drawR);
+        baseGrad.addColorStop(0, col.light);
+        baseGrad.addColorStop(0.35, col.hex);
+        baseGrad.addColorStop(1, col.dark);
+
+        ctx.beginPath();
+        ctx.arc(px, drawY, drawR, 0, Math.PI * 2);
+        ctx.fillStyle = baseGrad;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+
+        const headY = drawY - drawR * 0.24;
+        const headR = drawR * 0.62;
+        const headGrad = ctx.createRadialGradient(px - headR * 0.35, headY - headR * 0.35, headR * 0.1, px, headY, headR);
+        headGrad.addColorStop(0, '#ffffff');
+        headGrad.addColorStop(0.25, col.hex);
+        headGrad.addColorStop(1, col.dark);
+
+        ctx.beginPath();
+        ctx.arc(px, headY, headR, 0, Math.PI * 2);
+        ctx.fillStyle = headGrad;
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.stroke();
+      }
+
+      function drawBoard() {
+        const size = cachedBoardSize;
+        if (!size) return;
+        const cell = size / 15;
+
+        ctx.drawImage(boardCacheCanvas, 0, 0, size, size);
+
+        state.ripples.forEach(rp => {
+          const prog = rp.t / rp.dur;
+          const rPx = cell * (0.25 + prog * 0.55);
+          ctx.beginPath();
+          ctx.arc(rp.c * cell, rp.r * cell, rPx, 0, Math.PI * 2);
+          ctx.strokeStyle = rp.hex;
+          ctx.globalAlpha = Math.max(0, 1 - prog);
+          ctx.lineWidth = 2.5 * (1 - prog);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        });
+
+        const cellGroups = new Map();
+        const isHopping = (cid, tid) =>
+          (state.activeHop && state.activeHop.colorId === cid && state.activeHop.tokenIdx === tid) ||
+          state.returnHops.some(h => h.colorId === cid && h.tokenIdx === tid);
+
+        state.players.forEach(pl => {
+          if (!pl.active) return;
+          pl.tokens.forEach((prog, tIdx) => {
+            if (isHopping(pl.colorId, tIdx)) return;
+            const [r, c] = getTokenCell(pl.colorId, tIdx, prog);
+            const key = `${r.toFixed(2)},${c.toFixed(2)}`;
+            if (!cellGroups.has(key)) cellGroups.set(key, []);
+            cellGroups.get(key).push({ pl, tIdx, r, c });
+          });
+        });
+
+        const activePl = currentPlayer();
+        state.pulsePhase += 0.1;
+
+        cellGroups.forEach(group => {
+          const n = group.length;
+          group.forEach((item, i) => {
+            const { pl, tIdx, r, c } = item;
+            const col = COLORS[pl.colorId];
+            let ox = 0, oy = 0, radius = cell * 0.37;
+            if (n > 1) {
+              radius = cell * 0.27;
+              const angle = (i * 2 * Math.PI) / n;
+              ox = Math.cos(angle) * cell * 0.19;
+              oy = Math.sin(angle) * cell * 0.19;
+            }
+            const px = c * cell + ox;
+            const py = r * cell + oy;
+
+            const isSelectable =
+              state.phase === 'MOVE' &&
+              activePl &&
+              !activePl.isBot &&
+              pl.colorId === activePl.colorId &&
+              state.validTokenIndices.includes(tIdx);
+
+            drawGlossyPawn(px, py, radius, col, isSelectable, 0, 0);
+          });
+        });
+
+        const drawHopToken = (hop) => {
+          const u = Math.min(1, hop.t / hop.dur);
+          const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+          const r = hop.fromRC[0] + (hop.toRC[0] - hop.fromRC[0]) * ease;
+          const c = hop.fromRC[1] + (hop.toRC[1] - hop.fromRC[1]) * ease;
+          const hopSin = Math.sin(u * Math.PI);
+          const jumpPx = hopSin * cell * hop.height;
+          drawGlossyPawn(c * cell, r * cell, cell * 0.37, COLORS[hop.colorId], false, jumpPx, hopSin);
+        };
+        state.returnHops.forEach(drawHopToken);
+        if (state.activeHop) drawHopToken(state.activeHop);
+
+        state.particles.forEach(pt => {
+          const u = pt.life / pt.dur;
+          const px = (pt.c + pt.vx * pt.life) * cell;
+          const py = (pt.r + pt.vy * pt.life) * cell;
+          ctx.beginPath();
+          ctx.arc(px, py, cell * 0.12 * (1 - u), 0, Math.PI * 2);
+          ctx.fillStyle = pt.hex;
+          ctx.globalAlpha = Math.max(0, 1 - u);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        });
+      }
+
+      let lastFrameTime = performance.now();
+      function renderLoop(now = performance.now()) {
+        const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
+        lastFrameTime = now;
+
+        if (state.activeHop) {
+          state.activeHop.t += dt;
+          if (state.activeHop.t >= state.activeHop.dur) {
+            state.activeHop.onDone();
+          }
+        }
+        for (let i = state.returnHops.length - 1; i >= 0; i--) {
+          state.returnHops[i].t += dt;
+          if (state.returnHops[i].t >= state.returnHops[i].dur) state.returnHops.splice(i, 1);
+        }
+        for (let i = state.ripples.length - 1; i >= 0; i--) {
+          state.ripples[i].t += dt;
+          if (state.ripples[i].t >= state.ripples[i].dur) state.ripples.splice(i, 1);
+        }
+        for (let i = state.particles.length - 1; i >= 0; i--) {
+          state.particles[i].life += dt;
+          if (state.particles[i].life >= state.particles[i].dur) state.particles.splice(i, 1);
+        }
+
+        drawBoard();
+        animFrameId = requestAnimationFrame(renderLoop);
+      }
+
+      // ==========================================
+      // 6. INTERACTION & HOME MODAL
+      // ==========================================
+      canvas.addEventListener('click', (e) => {
+        initAudioOnce();
+        if (state.phase !== 'MOVE') return;
+        const p = currentPlayer();
+        if (!p || p.isBot) return;
+
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const cell = rect.width / 15;
+
+        let bestToken = -1;
+        let bestDist = cell * 0.85;
+
+        state.validTokenIndices.forEach(tIdx => {
+          const [r, c] = getTokenCell(p.colorId, tIdx, p.tokens[tIdx]);
+          const dist = Math.hypot(x - c * cell, y - r * cell);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestToken = tIdx;
+          }
+        });
+
+        if (bestToken !== -1) executeMove(bestToken);
+      });
+
+      function renderSetupSeats() {
+        const container = document.getElementById('setup-seats');
+        const count = setupConfig.playerCount;
+        const activeColorIds = count === 2 ? [0, 2] : count === 3 ? [0, 1, 2] : [0, 1, 2, 3];
+        container.innerHTML = '';
+
+        activeColorIds.forEach(cid => {
+          const col = COLORS[cid];
+          const seat = setupConfig.seats.find(s => s.colorId === cid);
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between px-3 py-2 rounded-xl bg-blue-900/50 border border-blue-700/60';
+          row.innerHTML = `
+            <div class="flex items-center gap-2.5">
+              <span class="w-3.5 h-3.5 rounded-full" style="background:${col.hex}"></span>
+              <span class="text-sm font-bold text-white">${col.name}</span>
+            </div>
+            <div class="flex rounded-lg bg-slate-950/70 p-0.5 border border-blue-800">
+              <button type="button" data-seat="${cid}" data-bot="0" class="seat-toggle px-2.5 py-1 rounded-md text-xs font-bold transition ${!seat.isBot ? 'bg-amber-400 text-slate-950' : 'text-blue-200 hover:text-white'}">Human</button>
+              <button type="button" data-seat="${cid}" data-bot="1" class="seat-toggle px-2.5 py-1 rounded-md text-xs font-bold transition ${seat.isBot ? 'bg-amber-400 text-slate-950' : 'text-blue-200 hover:text-white'}">Bot</button>
+            </div>
+          `;
+          container.appendChild(row);
+        });
+
+        container.querySelectorAll('.seat-toggle').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const cid = Number(btn.dataset.seat);
+            const isBot = btn.dataset.bot === '1';
+            const seat = setupConfig.seats.find(s => s.colorId === cid);
+            if (seat) seat.isBot = isBot;
+            updateModeButtonsUI();
+            renderSetupSeats();
+          });
+        });
+      }
+
+      function updateModeButtonsUI() {
+        const botBtn = document.getElementById('btn-mode-bot');
+        const frBtn = document.getElementById('btn-mode-friends');
+        const hasBot = setupConfig.seats.some((s, i) => i > 0 && s.isBot);
+        botBtn.className = hasBot
+          ? 'py-2 rounded-xl border border-amber-400 bg-amber-500/25 text-xs sm:text-sm font-bold text-amber-200 transition flex items-center justify-center gap-1.5'
+          : 'py-2 rounded-xl border border-blue-700 bg-blue-900/50 text-xs sm:text-sm font-bold text-slate-200 hover:bg-blue-800 transition flex items-center justify-center gap-1.5';
+        frBtn.className = !hasBot
+          ? 'py-2 rounded-xl border border-amber-400 bg-amber-500/25 text-xs sm:text-sm font-bold text-amber-200 transition flex items-center justify-center gap-1.5'
+          : 'py-2 rounded-xl border border-blue-700 bg-blue-900/50 text-xs sm:text-sm font-bold text-slate-200 hover:bg-blue-800 transition flex items-center justify-center gap-1.5';
+      }
+
+      document.getElementById('btn-mode-bot').addEventListener('click', () => {
+        setupConfig.seats.forEach((s, i) => { s.isBot = i !== 0; });
+        updateModeButtonsUI();
+        renderSetupSeats();
+      });
+
+      document.getElementById('btn-mode-friends').addEventListener('click', () => {
+        setupConfig.seats.forEach(s => { s.isBot = false; });
+        updateModeButtonsUI();
+        renderSetupSeats();
+      });
+
+      document.querySelectorAll('.pcount-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          setupConfig.playerCount = Number(btn.dataset.pcount);
+          document.querySelectorAll('.pcount-btn').forEach(b => {
+            const active = Number(b.dataset.pcount) === setupConfig.playerCount;
+            b.className = active
+              ? 'pcount-btn py-2 rounded-xl border border-amber-400 bg-amber-500/25 text-xs sm:text-sm font-bold text-amber-200 transition'
+              : 'pcount-btn py-2 rounded-xl border border-blue-700 bg-blue-900/50 text-xs sm:text-sm font-bold text-slate-200 hover:bg-blue-800 transition';
+          });
+          renderSetupSeats();
+        });
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && modalHome.classList.contains('hidden') && modalRules.classList.contains('hidden') && modalWin.classList.contains('hidden')) {
+          e.preventDefault();
+          performRoll();
+        }
+      });
+
+      document.getElementById('btn-music').addEventListener('click', () => {
+        initAudioOnce();
+        musicEnabled = !musicEnabled;
+        document.getElementById('music-icon').textContent = musicEnabled ? '🎵' : '🔇';
+        document.getElementById('music-label').textContent = musicEnabled ? 'Music' : 'Muted';
+      });
+
+      document.getElementById('btn-sound').addEventListener('click', () => {
+        initAudioOnce();
+        soundEnabled = !soundEnabled;
+        document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔈';
+        document.getElementById('sound-label').textContent = soundEnabled ? 'Sound' : 'Off';
+      });
+
+      document.getElementById('btn-home').addEventListener('click', () => {
+        updateModeButtonsUI();
+        renderSetupSeats();
+        modalHome.classList.remove('hidden');
+        modalHome.classList.add('flex');
+      });
+      document.getElementById('btn-close-home').addEventListener('click', () => {
+        modalHome.classList.add('hidden');
+        modalHome.classList.remove('flex');
+      });
+      document.getElementById('btn-start-match').addEventListener('click', () => {
+        modalHome.classList.add('hidden');
+        modalHome.classList.remove('flex');
+        startMatch();
+      });
+
+      document.getElementById('btn-rules').addEventListener('click', () => {
+        modalRules.classList.remove('hidden');
+        modalRules.classList.add('flex');
+      });
+      const closeRules = () => {
+        modalRules.classList.add('hidden');
+        modalRules.classList.remove('flex');
+      };
+      document.getElementById('btn-close-rules').addEventListener('click', closeRules);
+      document.getElementById('btn-got-it').addEventListener('click', closeRules);
+
+      document.getElementById('btn-play-again').addEventListener('click', () => {
+        modalWin.classList.add('hidden');
+        modalWin.classList.remove('flex');
+        startMatch();
+      });
+      document.getElementById('btn-win-home').addEventListener('click', () => {
+        modalWin.classList.add('hidden');
+        modalWin.classList.remove('flex');
+        updateModeButtonsUI();
+        renderSetupSeats();
+        modalHome.classList.remove('hidden');
+        modalHome.classList.add('flex');
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+      window.onload = () => {
+        resizeCanvas();
+        startMatch();
+        if (animFrameId) cancelAnimationFrame(animFrameId);
+        renderLoop();
+      };
+    })();
+  </script>
+</body>
+</html>
